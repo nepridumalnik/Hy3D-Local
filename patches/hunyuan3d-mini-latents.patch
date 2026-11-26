@@ -1,0 +1,26 @@
+diff --git a/hy3dgen/shapegen/pipelines.py b/hy3dgen/shapegen/pipelines.py
+index ee733f1..1eee1d1 100755
+--- a/hy3dgen/shapegen/pipelines.py
++++ b/hy3dgen/shapegen/pipelines.py
+@@ -335,7 +335,7 @@ class Hunyuan3DDiTPipeline:
+ 
+     def prepare_latents(self, batch_size, dtype, device, generator, latents=None):
+         #shape = (batch_size, *self.vae.latent_shape)
+-        num_latents = 3072
++        num_latents = getattr(self, 'num_latents', 3072)
+         embed_dim = 64
+         shape = (batch_size, num_latents, embed_dim)
+         if isinstance(generator, list) and len(generator) != batch_size:
+diff --git a/nodes.py b/nodes.py
+index 115331f..217fd3a 100644
+--- a/nodes.py
++++ b/nodes.py
+@@ -137,6 +137,8 @@ class Hy3DModelLoader:
+             attention_mode=attention_mode,
+             cublas_ops=cublas_ops)
+         
++        # expose the VAE latent count so prepare_latents works for mini models (512) too
++        pipe.num_latents = vae.latent_shape[0]
+         return (pipe, vae,)
+     
+ class Hy3D_2_1SimpleMeshGen:

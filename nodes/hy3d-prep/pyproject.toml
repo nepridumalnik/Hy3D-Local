@@ -1,0 +1,11 @@
+[project]
+name = "hy3d-prep"
+description = "Hunyuan3D helpers: reference image prep (rembg, crop, pad 518) and RU->EN prompt translation"
+version = "0.1.0"
+license = { text = "MIT" }
+dependencies = ["rembg", "onnxruntime"]
+
+[tool.comfy]
+PublisherId = "local"
+DisplayName = "Hy3D Prep"
+Icon = ""

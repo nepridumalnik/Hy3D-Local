@@ -1,0 +1,11 @@
+# models and outputs are downloaded/created locally, never committed
+models/
+output/
+*.safetensors
+*.glb
+*.blend
+
+__pycache__/
+*.pyc
+.DS_Store
+.venv/

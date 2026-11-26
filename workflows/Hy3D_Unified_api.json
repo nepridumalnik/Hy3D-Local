@@ -1,0 +1,121 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": { "ckpt_name": "DreamShaperXL_Lightning-SFW.safetensors" }
+  },
+  "2": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": ["1", 1],
+      "text": ["16", 0]
+    }
+  },
+  "3": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": ["1", 1],
+      "text": ["17", 0]
+    }
+  },
+  "4": {
+    "class_type": "EmptyLatentImage",
+    "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }
+  },
+  "5": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["1", 0],
+      "seed": 7,
+      "steps": 6,
+      "cfg": 1.5,
+      "sampler_name": "dpmpp_sde",
+      "scheduler": "karras",
+      "denoise": 1.0,
+      "positive": ["2", 0],
+      "negative": ["3", 0],
+      "latent_image": ["4", 0]
+    }
+  },
+  "6": {
+    "class_type": "VAEDecode",
+    "inputs": { "samples": ["5", 0], "vae": ["1", 2] }
+  },
+  "8": {
+    "class_type": "Hy3DPrepareImage",
+    "inputs": { "image": ["6", 0], "size": 518, "margin": 0.08 }
+  },
+  "9": {
+    "class_type": "Hy3DModelLoader",
+    "inputs": {
+      "model": "hunyuan3d-dit-v2-mini-fp16.safetensors",
+      "attention_mode": "sdpa",
+      "cublas_ops": false
+    }
+  },
+  "10": {
+    "class_type": "Hy3DGenerateMesh",
+    "inputs": {
+      "pipeline": ["9", 0],
+      "image": ["8", 0],
+      "guidance_scale": 5.5,
+      "steps": 30,
+      "seed": 42,
+      "scheduler": "FlowMatchEulerDiscreteScheduler",
+      "force_offload": true
+    }
+  },
+  "11": {
+    "class_type": "Hy3DVAEDecode",
+    "inputs": {
+      "vae": ["9", 1],
+      "latents": ["10", 0],
+      "box_v": 1.01,
+      "octree_resolution": 256,
+      "num_chunks": 4000,
+      "mc_level": 0,
+      "mc_algo": "mc",
+      "enable_flash_vdm": true,
+      "force_offload": true
+    }
+  },
+  "12": {
+    "class_type": "Hy3DPostprocessMesh",
+    "inputs": {
+      "trimesh": ["11", 0],
+      "remove_floaters": true,
+      "remove_degenerate_faces": true,
+      "reduce_faces": true,
+      "max_facenum": 40000,
+      "smooth_normals": false
+    }
+  },
+  "13": {
+    "class_type": "Hy3DExportMesh",
+    "inputs": {
+      "trimesh": ["12", 0],
+      "filename_prefix": "3D/unified",
+      "file_format": "glb",
+      "save_file": true
+    }
+  },
+  "14": {
+    "class_type": "Preview3D",
+    "inputs": { "model_file": ["13", 0] }
+  },
+  "15": {
+    "class_type": "SaveImage",
+    "inputs": { "images": ["8", 0], "filename_prefix": "hy3d_ref/unified" }
+  },
+  "16": {
+    "class_type": "Hy3DPromptTranslate",
+    "inputs": {
+      "text": "жёлтый научно-фантастический рюкзак с гибкими шлангами и механизированными перчатками, один объект по центру, светлый однотонный фон, студийный свет, концепт-арт игрового ассета, чистый силуэт, высокая детализация"
+    }
+  },
+  "17": {
+    "class_type": "Hy3DPromptTranslate",
+    "inputs": {
+      "text": "несколько объектов, человек, манекен, беспорядочный фон, текст, водяной знак, размыто, обрезано"
+    }
+  }
+}

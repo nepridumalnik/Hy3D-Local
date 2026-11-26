@@ -1,0 +1,14 @@
+{
+  "hunyuan3d-dit-v2-mini-fp16.safetensors": {
+    "url": "https://huggingface.co/tencent/Hunyuan3D-2mini/resolve/main/hunyuan3d-dit-v2-mini/model.fp16.safetensors",
+    "target": "models/diffusion_models/hunyuan3d-dit-v2-mini-fp16.safetensors",
+    "size_bytes": 3819958234,
+    "sha256": "3cc66f3bea33e4062b7dbc875ffe1d70c4888914aec3e91b60f94e9bd01b522b"
+  },
+  "DreamShaperXL_Lightning-SFW.safetensors": {
+    "url": "https://huggingface.co/Lykon/dreamshaper-xl-lightning/resolve/main/DreamShaperXL_Lightning-SFW.safetensors",
+    "target": "models/checkpoints/DreamShaperXL_Lightning-SFW.safetensors",
+    "size_bytes": 6939220250,
+    "sha256": "832e7bb2302c3cd67c818ca4fe9dcbedf696d3070dab5463127263ec4db9899f"
+  }
+}
