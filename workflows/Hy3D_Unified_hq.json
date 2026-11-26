@@ -1,0 +1,886 @@
+{
+ "last_node_id": 18,
+ "last_link_id": 20,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "CheckpointLoaderSimple",
+   "pos": [
+    80,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      5
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      2,
+      4
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      10
+     ],
+     "slot_index": 2
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CheckpointLoaderSimple"
+   },
+   "widgets_values": [
+    "DreamShaperXL_Lightning-SFW.safetensors"
+   ],
+   "title": "1 · Checkpoint (SDXL)"
+  },
+  {
+   "id": 4,
+   "type": "EmptyLatentImage",
+   "pos": [
+    80,
+    380
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      8
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "EmptyLatentImage"
+   },
+   "widgets_values": [
+    1024,
+    1024,
+    1
+   ],
+   "title": "4 · Latent 1024x1024"
+  },
+  {
+   "id": 9,
+   "type": "Hy3DModelLoader",
+   "pos": [
+    80,
+    680
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "pipeline",
+     "type": "HY3DMODEL",
+     "links": [
+      12
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "vae",
+     "type": "HY3DVAE",
+     "links": [
+      14
+     ],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DModelLoader"
+   },
+   "widgets_values": [
+    "hunyuan3d-dit-v2-0-fp16.safetensors",
+    "sdpa",
+    false
+   ],
+   "title": "9 · Hunyuan3D model"
+  },
+  {
+   "id": 16,
+   "type": "Hy3DPromptTranslate",
+   "pos": [
+    80,
+    980
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "text",
+     "type": "STRING",
+     "links": [
+      1
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DPromptTranslate"
+   },
+   "widgets_values": [
+    "жёлтый научно-фантастический рюкзак с гибкими шлангами и механизированными перчатками, один объект по центру, светлый однотонный фон, студийный свет, концепт-арт игрового ассета, чистый силуэт, высокая детализация"
+   ],
+   "title": "2 · ПРОМПТ (RU/EN)"
+  },
+  {
+   "id": 17,
+   "type": "Hy3DPromptTranslate",
+   "pos": [
+    80,
+    1280
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "text",
+     "type": "STRING",
+     "links": [
+      3
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DPromptTranslate"
+   },
+   "widgets_values": [
+    "несколько объектов, человек, манекен, беспорядочный фон, текст, водяной знак, размыто, обрезано"
+   ],
+   "title": "3 · НЕГАТИВ (RU/EN)"
+  },
+  {
+   "id": 2,
+   "type": "CLIPTextEncode",
+   "pos": [
+    480,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 1
+    },
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      6
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [],
+   "title": "CLIP encode (auto)"
+  },
+  {
+   "id": 3,
+   "type": "CLIPTextEncode",
+   "pos": [
+    480,
+    380
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "text",
+     "type": "STRING",
+     "link": 3
+    },
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      7
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [],
+   "title": "CLIP encode (auto)"
+  },
+  {
+   "id": 5,
+   "type": "KSampler",
+   "pos": [
+    880,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 5
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 6
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 7
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      9
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    7,
+    "randomize",
+    6,
+    1.5,
+    "dpmpp_sde",
+    "karras",
+    1.0
+   ],
+   "title": "5 · Sampler (6 steps)"
+  },
+  {
+   "id": 6,
+   "type": "VAEDecode",
+   "pos": [
+    1280,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 9
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      11
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   },
+   "widgets_values": [],
+   "title": "6 · VAE Decode"
+  },
+  {
+   "id": 8,
+   "type": "Hy3DPrepareImage",
+   "pos": [
+    1680,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 11
+    },
+    {
+     "name": "override_image",
+     "type": "IMAGE",
+     "link": 20
+    }
+   ],
+   "outputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "links": [
+      13,
+      19
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DPrepareImage"
+   },
+   "widgets_values": [
+    518,
+    0.08
+   ],
+   "title": "8 · Prep: rembg + 518"
+  },
+  {
+   "id": 10,
+   "type": "Hy3DGenerateMesh",
+   "pos": [
+    2080,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "pipeline",
+     "type": "HY3DMODEL",
+     "link": 12
+    },
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "latents",
+     "type": "HY3DLATENT",
+     "links": [
+      15
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DGenerateMesh"
+   },
+   "widgets_values": [
+    5.5,
+    50,
+    42,
+    "fixed",
+    "FlowMatchEulerDiscreteScheduler",
+    true
+   ],
+   "title": "10 · Mesh diffusion (30 steps)"
+  },
+  {
+   "id": 15,
+   "type": "SaveImage",
+   "pos": [
+    2080,
+    380
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 19
+    }
+   ],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "hy3d_ref/unified"
+   ],
+   "title": "15 · Save reference PNG"
+  },
+  {
+   "id": 11,
+   "type": "Hy3DVAEDecode",
+   "pos": [
+    2480,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "vae",
+     "type": "HY3DVAE",
+     "link": 14
+    },
+    {
+     "name": "latents",
+     "type": "HY3DLATENT",
+     "link": 15
+    }
+   ],
+   "outputs": [
+    {
+     "name": "trimesh",
+     "type": "TRIMESH",
+     "links": [
+      16
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DVAEDecode"
+   },
+   "widgets_values": [
+    1.01,
+    512,
+    8000,
+    0,
+    "mc",
+    true,
+    true
+   ],
+   "title": "11 · Mesh decode"
+  },
+  {
+   "id": 12,
+   "type": "Hy3DPostprocessMesh",
+   "pos": [
+    2880,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "trimesh",
+     "type": "TRIMESH",
+     "link": 16
+    }
+   ],
+   "outputs": [
+    {
+     "name": "trimesh",
+     "type": "TRIMESH",
+     "links": [
+      17
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DPostprocessMesh"
+   },
+   "widgets_values": [
+    true,
+    true,
+    true,
+    100000,
+    false
+   ],
+   "title": "12 · Cleanup + 40k faces"
+  },
+  {
+   "id": 13,
+   "type": "Hy3DExportMesh",
+   "pos": [
+    3280,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "trimesh",
+     "type": "TRIMESH",
+     "link": 17
+    }
+   ],
+   "outputs": [
+    {
+     "name": "glb_path",
+     "type": "STRING",
+     "links": [
+      18
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "Hy3DExportMesh"
+   },
+   "widgets_values": [
+    "3D/unified",
+    "glb",
+    true
+   ],
+   "title": "13 · Export GLB"
+  },
+  {
+   "id": 14,
+   "type": "Preview3D",
+   "pos": [
+    3680,
+    80
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model_file",
+     "type": "STRING",
+     "link": 18
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "Preview3D"
+   },
+   "widgets_values": [],
+   "title": "14 · 3D PREVIEW (interactive)"
+  },
+  {
+   "id": 18,
+   "type": "LoadImage",
+   "pos": [
+    80,
+    1580
+   ],
+   "size": [
+    340,
+    220
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 2,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      20
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadImage"
+   },
+   "widgets_values": [
+    "hy3d_chest_518.png",
+    "image"
+   ],
+   "title": "7 · YOUR image (Ctrl+M to unmute)"
+  }
+ ],
+ "links": [
+  [
+   1,
+   16,
+   0,
+   2,
+   0,
+   "STRING"
+  ],
+  [
+   2,
+   1,
+   1,
+   2,
+   1,
+   "CLIP"
+  ],
+  [
+   3,
+   17,
+   0,
+   3,
+   0,
+   "STRING"
+  ],
+  [
+   4,
+   1,
+   1,
+   3,
+   1,
+   "CLIP"
+  ],
+  [
+   5,
+   1,
+   0,
+   5,
+   0,
+   "MODEL"
+  ],
+  [
+   6,
+   2,
+   0,
+   5,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   7,
+   3,
+   0,
+   5,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   8,
+   4,
+   0,
+   5,
+   3,
+   "LATENT"
+  ],
+  [
+   9,
+   5,
+   0,
+   6,
+   0,
+   "LATENT"
+  ],
+  [
+   10,
+   1,
+   2,
+   6,
+   1,
+   "VAE"
+  ],
+  [
+   11,
+   6,
+   0,
+   8,
+   0,
+   "IMAGE"
+  ],
+  [
+   12,
+   9,
+   0,
+   10,
+   0,
+   "HY3DMODEL"
+  ],
+  [
+   13,
+   8,
+   0,
+   10,
+   1,
+   "IMAGE"
+  ],
+  [
+   14,
+   9,
+   1,
+   11,
+   0,
+   "HY3DVAE"
+  ],
+  [
+   15,
+   10,
+   0,
+   11,
+   1,
+   "HY3DLATENT"
+  ],
+  [
+   16,
+   11,
+   0,
+   12,
+   0,
+   "TRIMESH"
+  ],
+  [
+   17,
+   12,
+   0,
+   13,
+   0,
+   "TRIMESH"
+  ],
+  [
+   18,
+   13,
+   0,
+   14,
+   0,
+   "STRING"
+  ],
+  [
+   19,
+   8,
+   0,
+   15,
+   0,
+   "IMAGE"
+  ],
+  [
+   20,
+   18,
+   0,
+   8,
+   1,
+   "IMAGE"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

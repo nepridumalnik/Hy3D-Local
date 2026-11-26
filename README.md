@@ -66,6 +66,64 @@ u2net для rembg (~176 МБ) и модель перевода RU→EN (~300 М
 
 \* с установкой и правками; «чистый» повтор — около 6.5 минут.
 
+## На более мощных машинах
+
+Всё меняется прямо в канвасе ComfyUI — код править не нужно. Влияние на качество по убыванию:
+`octree_resolution` → модель геометрии → `steps` → `max_facenum`.
+
+### Полная модель вместо mini
+
+```bash
+curl -L -o models/diffusion_models/hunyuan3d-dit-v2-0-fp16.safetensors \
+  https://huggingface.co/Kijai/Hunyuan3D-2_safetensors/resolve/main/hunyuan3d-dit-v2-0-fp16.safetensors
+```
+
+Затем в ноде `9 · Hunyuan3D model` выберите `hunyuan3d-dit-v2-0-fp16.safetensors` (4.9 ГБ, 1.3B).
+Патч совместим с обеими моделями: число латентов берётся из VAE (512 у mini, 3072 у полной).
+
+Готовый вариант настроек: **`workflows/Hy3D_Unified_hq.json`** — полная модель, 50 шагов,
+octree 512, 100 000 граней. Загрузите его вместо обычного графа.
+
+> Скачайте модель **до** открытия HQ-графа: ComfyUI не принимает неизвестное значение в
+> выпадающем списке моделей, и нода `9 · Hunyuan3D model` подсветится красным. После
+> скачивания достаточно выбрать модель в списке (или перезагрузить граф).
+
+### Параметры
+
+| Параметр | Нода | Дефолт | Максимум смысла | Что даёт / цена |
+|---|---|---|---|---|
+| `octree_resolution` | `11 · Mesh decode` | 256 | 384 / 512 / 768 | главный рычаг детализации; время и RAM растут ~кубически |
+| `steps` | `10 · Mesh diffusion` | 30 | 50 | чище поверхность, +70% времени |
+| `max_facenum` | `12 · Cleanup` | 40 000 | 100k–300k | больше полигонов в GLB — для рендера/печати |
+| `num_chunks` | `11 · Mesh decode` | 4 000 | 8 000–20 000 | быстрее декод при достаточной RAM |
+| `smooth_normals` | `12 · Cleanup` | false | true | мягче затенение |
+| `attention_mode` | `9 · Loader` | `sdpa` | `sageattn` | только CUDA, быстрее |
+| torch.compile | нода `Hy3DTorchCompileSettings` → лоадер | — | — | CUDA + Triton, ускорение после прогрева |
+
+После правок сохраните граф (`Cmd+S`), иначе изменения останутся только в сессии.
+
+### Ориентиры по памяти
+
+| Конфиг | Память | Время (ориентир) |
+|---|---|---|
+| mini, 256, 40k граней | 6–8 ГБ | 2:45–3:30 (MPS, 16 ГБ) |
+| mini, 384, 100k граней | 10–12 ГБ | ×1.5–2 |
+| full, 384, 50 шагов | 12–16 ГБ | ×2–3 к mini |
+| full, 512, 200k граней | 20+ ГБ | ×3–4; на CUDA 24 ГБ — минуты |
+
+Числа — ориентиры: замеры на MPS плюс объём весов (full 4.9 ГБ + DINOv2 2.2 ГБ + VAE + активации).
+На NVIDIA с CUDA всё заметно быстрее, особенно декодирование.
+
+### Мультивиды и текстуры (продвинутое)
+
+- **Multi-view**: нода `Hy3DGenerateMeshMultiView` + модель `tencent/Hunyuan3D-2mv`
+  (subfolder `hunyuan3d-dit-v2-mv-turbo`). 2–4 согласованных вида (front/left/back/right)
+  дают точную геометрию асимметричных объектов вместо догадок.
+- **Текстуры — только CUDA.** Цепочка нод wrapper'а:
+  `DownloadAndLoadHy3DPaintModel` → `Hy3DRenderMultiView` → `Hy3DSampleMultiView` →
+  `Hy3DBakeFromMultiview` → `Hy3DApplyTexture`. Требуется собрать `custom_rasterizer`
+  (инструкция в readme wrapper'а; для Windows есть готовые wheel'ы).
+
 ## Ограничения — честно
 
 - **Текстур нет.** Hunyuan3D-Paint требует CUDA-растеризатор и на Mac не собирается.
@@ -86,6 +144,7 @@ patches/                    патч wrapper'а (mini-модель: 512 лате
 nodes/hy3d-prep/            свои ноды: подготовка картинки + перевод RU→EN
 workflows/Hy3D_Unified.json граф ComfyUI (UI-формат)
 workflows/Hy3D_Unified_api.json  тот же граф в API-формате
+workflows/Hy3D_Unified_hq.json   вариант для мощных машин (full-модель, 50 шагов, 512)
 scripts/                    утилиты: конвертер графа, превью/проекция в Blender
 ```
 
