@@ -55,6 +55,45 @@ u2net для rembg (~176 МБ) и модель перевода RU→EN (~300 М
 **Своя картинка вместо генерации:** размьютьте `LoadImage` (Ctrl+M) и выберите файл;
 ветку SDXL (ноды `1–6`) замьютьте, чтобы не тратить время.
 
+## Из других проектов: MCP-сервер
+
+Для генерации без канваса — из другого репозитория, агента или скрипта — есть
+MCP-сервер на Python в `mcp/`. Он ходит в запущенный ComfyUI по HTTP и умеет
+класть готовый GLB прямо в папку вызывающего проекта.
+
+```bash
+cd hy3d-local/mcp
+./setup.sh            # venv + mcp SDK + проверка ComfyUI
+```
+
+Подключение в `~/.config/opencode/opencode.json` (или в конфиг конкретного проекта):
+
+```json
+{
+  "mcp": {
+    "hy3d": {
+      "type": "local",
+      "command": [
+        "/absolute/path/to/hy3d-local/mcp/.venv/bin/python",
+        "/absolute/path/to/hy3d-local/mcp/server.py"
+      ],
+      "enabled": true,
+      "environment": { "HY3D_COMFYUI_URL": "http://127.0.0.1:8188" }
+    }
+  }
+}
+```
+
+Инструменты: `generate_3d` (текст → GLB, по-русски можно), `generate_3d_from_image`,
+`start_*` + `job_status`/`wait_for_job` для длинных задач, `cancel_job`,
+`copy_result`, `list_outputs`, `server_status`. Полное описание и примеры —
+[`mcp/README.md`](mcp/README.md).
+
+```bash
+# то же без MCP, для CI и отладки
+./mcp/.venv/bin/python mcp/cli.py generate "фонарь со стеклом" -o ./lantern.glb
+```
+
 ## Замеры (Mac, MPS, 16 ГБ)
 
 | Этап | Сундук | Фонарь | Рюкзак (RU-промпт) |
@@ -145,6 +184,7 @@ nodes/hy3d-prep/            свои ноды: подготовка картин
 workflows/Hy3D_Unified.json граф ComfyUI (UI-формат)
 workflows/Hy3D_Unified_api.json  тот же граф в API-формате
 workflows/Hy3D_Unified_hq.json   вариант для мощных машин (full-модель, 50 шагов, 512)
+mcp/                        MCP-сервер + CLI: генерация из других проектов
 scripts/                    утилиты: конвертер графа, превью/проекция в Blender
 ```
 
