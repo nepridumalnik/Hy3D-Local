@@ -17,13 +17,36 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
+from typing import Any, Callable
 
 from hy3d_client import ComfyError, GenerationParams, Hy3DClient, MESH_FORMATS
 
 
 def _print(data: Any) -> None:
     print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _progress_printer() -> Callable[[dict], None]:
+    """Live one-line progress on stderr (kept off stdout so JSON stays parseable)."""
+    state = {"last": None}
+
+    def show(progress: dict) -> None:
+        percent = progress.get("percent")
+        if percent is None:
+            return
+        stage = progress.get("stage") or "working"
+        if progress.get("steps"):
+            stage += f" {progress.get('step')}/{progress['steps']}"
+        line = f"[{percent:5.1f}%] {stage}"
+        if state["last"] != line:
+            state["last"] = line
+            if sys.stderr.isatty():
+                sys.stderr.write("\r" + line.ljust(60))
+                sys.stderr.flush()
+            else:
+                print(line, file=sys.stderr, flush=True)
+
+    return show
 
 
 def _status_line(status: dict) -> str:
@@ -128,7 +151,15 @@ def main(argv: list[str] | None = None) -> int:
                 job = client.start_text_to_3d(params, args.destination)
                 _print(job)
                 if not args.no_wait:
-                    _print(_status_line(client.wait(job["job_id"], args.timeout, destination=args.destination)))
+                    status = client.wait(
+                        job["job_id"],
+                        args.timeout,
+                        destination=args.destination,
+                        on_progress=_progress_printer(),
+                    )
+                    if sys.stderr.isatty():
+                        sys.stderr.write("\n")
+                    print(_status_line(status))
                 return 0
 
             if args.command == "image":
@@ -136,7 +167,15 @@ def main(argv: list[str] | None = None) -> int:
                 job = client.start_image_to_3d(params, args.image, args.destination)
                 _print(job)
                 if not args.no_wait:
-                    _print(_status_line(client.wait(job["job_id"], args.timeout, destination=args.destination)))
+                    status = client.wait(
+                        job["job_id"],
+                        args.timeout,
+                        destination=args.destination,
+                        on_progress=_progress_printer(),
+                    )
+                    if sys.stderr.isatty():
+                        sys.stderr.write("\n")
+                    print(_status_line(status))
                 return 0
 
             if args.command == "jobs":

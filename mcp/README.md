@@ -73,8 +73,8 @@ cd hy3d-local/mcp
 | `start_text_to_3d(prompt, ...)` | то же, но сразу возвращает `job_id` |
 | `generate_3d_from_image(image, destination, ...)` | своя картинка → GLB (~2–4 мин) |
 | `start_image_to_3d(image, ...)` | то же, но сразу возвращает `job_id` |
-| `job_status(job_id)` | `queued` / `running` / `completed` / `failed`, время, путь, размер |
-| `wait_for_job(job_id, timeout_seconds)` | дождаться; таймаут не убивает задачу — можно позвать снова |
+| `job_status(job_id)` | `queued` / `running` / `completed` / `failed`, время, путь, размер + live `progress` |
+| `wait_for_job(job_id, timeout_seconds)` | дождаться; таймаут не убивает задачу — можно позвать снова; шлёт progress-нотификации |
 | `cancel_job(job_id)` | прервать выполняющуюся или убрать из очереди |
 | `copy_result(job_id, destination)` | скопировать готовый меш в другую папку |
 | `list_outputs(limit)` | последние меши в `ComfyUI/output/3D` |
@@ -111,7 +111,10 @@ generate_3d(
 
 ```
 start_text_to_3d(prompt="...") -> {"job_id": "5f68..."}
-job_status("5f68...")          -> {"state": "running", "elapsed_seconds": 87}
+job_status("5f68...")          -> {"state": "running", "elapsed_seconds": 87,
+                                   "progress": {"stage": "Hy3DGenerateMesh",
+                                                "step": 12, "steps": 30,
+                                                "percent": 41.3, "estimated": true}}
 wait_for_job("5f68...", 300)   -> {"state": "completed", "result": {...}}
 ```
 
@@ -158,8 +161,12 @@ Image-режим не трогает ноды и не требует перез�
   macOS не собирается. Красить — в Blender (`../scripts/texture_project.py`) или Meshy.
 - **Один вид.** Скрытые стороны додумываются моделью; тонкие/прозрачные детали теряются.
 - **Время.** ~2–4 мин image-режим, ~3–6 мин text-режим на Mac MPS 16 ГБ.
-- **Нет прогресса по шагам.** HTTP API ComfyUI не отдаёт процент; сервер показывает
-  состояние и прошедшее время, детальный прогресс — в веб-интерфейсе ComfyUI.
+- **Прогресс живёт, пока жив процесс-отправитель.** ComfyUI рассылает события
+  `executing`/`progress` только тому sid, который отправил prompt, поэтому
+  отслеживание идёт по WebSocket с тем же `client_id`. После перезапуска
+  MCP-сервера `job_status` восстановит состояние из `/history` и `/queue`, но
+  проценты до конца текущей задачи уже не появятся. Общий процент — оценка по
+  весам этапов (`estimated: true`); точны только `step/steps` активной ноды.
 
 ## Если что-то не работает
 

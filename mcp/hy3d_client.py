@@ -22,11 +22,12 @@ import os
 import random
 import re
 import shutil
+import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -46,6 +47,21 @@ DEFAULT_NEGATIVE = (
 )
 
 MAX_SEED = 0xFFFFFFFFFFFFFFFF
+
+# ComfyUI sends progress/executing events only to the client that submitted the
+# prompt, so this id doubles as the prompt's client_id and the websocket sid.
+CLIENT_ID = os.environ.get("HY3D_CLIENT_ID") or f"hy3d-mcp-{os.getpid()}"
+
+# Rough share of wall-clock time per node class, used for an *estimated* percent.
+# The precise signal is `step/steps` of the node that is running right now.
+STAGE_WEIGHTS = {
+    "KSampler": 52,
+    "Hy3DPrepareImage": 3,
+    "Hy3DGenerateMesh": 35,
+    "Hy3DVAEDecode": 7,
+    "Hy3DPostprocessMesh": 2,
+    "Hy3DExportMesh": 1,
+}
 
 
 class ComfyError(RuntimeError):
@@ -161,6 +177,129 @@ def build_image_graph(params: GenerationParams, image_name: str) -> dict[str, An
 
 
 # --------------------------------------------------------------------------- #
+# progress
+# --------------------------------------------------------------------------- #
+
+class ProgressTracker:
+    """Background websocket reader for ComfyUI ``executing``/``progress`` events.
+
+    ComfyUI only pushes progress to the sid that submitted the prompt, so the
+    tracker connects with :data:`CLIENT_ID` — the same id used in ``/prompt``.
+    Everything is optional: without a live socket the client still reports
+    queue state and elapsed time.
+    """
+
+    def __init__(self, ws_url: str) -> None:
+        self._url = ws_url
+        self._lock = threading.Lock()
+        self._events: dict[str, dict[str, Any]] = {}
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="hy3d-progress", daemon=True)
+        self._thread.start()
+
+    # -- public API --------------------------------------------------------- #
+
+    def snapshot(self, prompt_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            entry = self._events.get(prompt_id)
+            if not entry:
+                return None
+            return {**entry, "done": list(entry.get("done") or ())}
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=3)
+
+    # -- websocket loop ----------------------------------------------------- #
+
+    def _run(self) -> None:
+        try:
+            from websockets.sync.client import connect
+        except ImportError:  # progress is optional
+            return
+
+        delay = 0.5
+        while not self._stop.is_set():
+            try:
+                with connect(self._url, open_timeout=5, max_size=None) as ws:
+                    delay = 0.5
+                    while not self._stop.is_set():
+                        try:
+                            raw = ws.recv(timeout=1.0)
+                        except TimeoutError:
+                            continue
+                        if isinstance(raw, bytes):
+                            continue  # preview frames
+                        try:
+                            event = json.loads(raw)
+                        except (TypeError, ValueError):
+                            continue
+                        self._apply(event)
+            except Exception:  # ComfyUI restart, refused connection, ...
+                if self._stop.is_set():
+                    break
+                time.sleep(delay)
+                delay = min(delay * 2, 5.0)
+
+    def _apply(self, event: dict[str, Any]) -> None:
+        kind = event.get("type")
+        data = event.get("data") or {}
+        prompt_id = data.get("prompt_id")
+        if not prompt_id:
+            return
+        node = data.get("node")
+        node_id = str(node) if node not in (None, "") else None
+
+        with self._lock:
+            entry = self._events.setdefault(
+                prompt_id, {"done": [], "node": None, "step": None, "steps": None}
+            )
+
+            if kind == "execution_cached":
+                for cached in data.get("nodes") or ():
+                    cached_id = str(cached)
+                    if cached_id not in entry["done"]:
+                        entry["done"].append(cached_id)
+                entry["updated_at"] = time.time()
+                return
+
+            if kind == "progress":
+                if node_id and entry["node"] and node_id != entry["node"]:
+                    entry["done"].append(entry["node"])
+                if node_id:
+                    entry["node"] = node_id
+                entry["step"] = data.get("value")
+                entry["steps"] = data.get("max")
+                entry["updated_at"] = time.time()
+                return
+
+            if kind == "executing":
+                if node_id:
+                    if entry["node"] and node_id != entry["node"]:
+                        entry["done"].append(entry["node"])
+                    entry["node"] = node_id
+                    entry["step"] = None
+                    entry["steps"] = None
+                    entry["updated_at"] = time.time()
+                elif entry["node"]:
+                    if entry["node"] not in entry["done"]:
+                        entry["done"].append(entry["node"])
+                    entry["updated_at"] = time.time()
+                return
+
+            if kind in ("execution_success", "execution_error"):
+                entry["finished"] = True
+                entry["updated_at"] = time.time()
+
+            if len(self._events) > 100:
+                oldest = sorted(
+                    self._events, key=lambda k: self._events[k].get("updated_at", 0)
+                )[:-100]
+                for key in oldest:
+                    self._events.pop(key, None)
+
+
+# --------------------------------------------------------------------------- #
 # client
 # --------------------------------------------------------------------------- #
 
@@ -170,10 +309,14 @@ class Hy3DClient:
         self._http = httpx.Client(timeout=HTTP_TIMEOUT)
         self._output_dir: Path | None = None
         self._object_info: dict[str, Any] | None = None
+        self._tracker: ProgressTracker | None = None
 
     # -- plumbing ----------------------------------------------------------- #
 
     def close(self) -> None:
+        if self._tracker is not None:
+            self._tracker.stop()
+            self._tracker = None
         self._http.close()
 
     def __enter__(self) -> "Hy3DClient":
@@ -217,6 +360,53 @@ class Hy3DClient:
         path = f"/history/{prompt_id}" if prompt_id else "/history"
         return self._get(path)
 
+    # -- live progress ------------------------------------------------------- #
+
+    def _ws_url(self) -> str:
+        scheme = "wss" if self.base_url.startswith("https") else "ws"
+        host = self.base_url.split("://", 1)[-1]
+        return f"{scheme}://{host}/ws?clientId={urllib.parse.quote(CLIENT_ID)}"
+
+    def _ensure_tracker(self) -> ProgressTracker:
+        if self._tracker is None:
+            self._tracker = ProgressTracker(self._ws_url())
+        return self._tracker
+
+    def progress(self, job_id: str) -> dict[str, Any] | None:
+        """Live stage of a running job: node, step/steps, estimated overall percent."""
+        snapshot = self._ensure_tracker().snapshot(job_id)
+        if not snapshot:
+            return None
+
+        record = self._state().get(job_id, {})
+        node_types = {str(k): v for k, v in (record.get("nodes") or {}).items()}
+        node = str(snapshot["node"]) if snapshot.get("node") else None
+        step, steps = snapshot.get("step"), snapshot.get("steps")
+        fraction = (step / steps) if step is not None and steps else None
+
+        weights = {
+            node_id: STAGE_WEIGHTS.get(node_type, 0)
+            for node_id, node_type in node_types.items()
+        }
+        total_weight = sum(weights.values())
+        done = {str(x) for x in snapshot.get("done") or ()}
+        reached = sum(weights.get(node_id, 0) for node_id in done)
+        if node and fraction is not None:
+            reached += weights.get(node, 0) * fraction
+
+        percent = (
+            round(100 * reached / total_weight, 1) if total_weight and (node or done) else None
+        )
+        return {
+            "stage": node_types.get(node or "", node),
+            "node": node,
+            "step": step,
+            "steps": steps,
+            "percent": percent,
+            "estimated": True,
+            "updated_at": snapshot.get("updated_at"),
+        }
+
     # -- output locations --------------------------------------------------- #
 
     def output_dir(self) -> Path:
@@ -247,7 +437,7 @@ class Hy3DClient:
     # -- submit / upload ---------------------------------------------------- #
 
     def submit(self, graph: dict[str, Any]) -> str:
-        payload = {"prompt": graph, "client_id": f"hy3d-mcp-{os.getpid()}"}
+        payload = {"prompt": graph, "client_id": CLIENT_ID}
         r = self._post("/prompt", json=payload)
         if r.status_code != 200:
             raise ComfyError(_format_prompt_error(r))
@@ -323,7 +513,7 @@ class Hy3DClient:
             raise ComfyError("prompt is empty")
         graph = build_text_graph(params)
         prompt_id = self.submit(graph)
-        return self._record_submit(prompt_id, "text", params, destination)
+        return self._record_submit(prompt_id, "text", params, destination, graph=graph)
 
     def start_image_to_3d(
         self,
@@ -335,7 +525,12 @@ class Hy3DClient:
         graph = build_image_graph(params, image_ref)
         prompt_id = self.submit(graph)
         return self._record_submit(
-            prompt_id, "image", params, destination, {"source_image": image_ref}
+            prompt_id,
+            "image",
+            params,
+            destination,
+            {"source_image": image_ref},
+            graph=graph,
         )
 
     def _record_submit(
@@ -345,6 +540,7 @@ class Hy3DClient:
         params: GenerationParams,
         destination: str | None,
         extra: dict[str, Any] | None = None,
+        graph: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         record = {
             "job_id": prompt_id,
@@ -361,6 +557,10 @@ class Hy3DClient:
                 "output_format": params.output_format,
             },
             "destination": destination,
+            "nodes": {
+                str(node_id): node.get("class_type", "")
+                for node_id, node in (graph or {}).items()
+            },
             **(extra or {}),
         }
         self._remember(prompt_id, record)
@@ -392,6 +592,9 @@ class Hy3DClient:
             result["elapsed_seconds"] = round(now - started, 1)
         if job_id in running:
             result["state"] = "running"
+            progress = self.progress(job_id)
+            if progress:
+                result["progress"] = progress
         elif job_id in pending:
             result["state"] = "queued"
             result["queue_position"] = pending.index(job_id) + 1
@@ -477,11 +680,21 @@ class Hy3DClient:
         return info
 
     def wait(
-        self, job_id: str, timeout: float = 900, poll: float = 2.0, destination: str | None = None
+        self,
+        job_id: str,
+        timeout: float = 900,
+        poll: float = 2.0,
+        destination: str | None = None,
+        on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         deadline = time.time() + timeout
         while True:
             status = self.status(job_id, destination)
+            if on_progress is not None and status.get("progress"):
+                try:
+                    on_progress(status["progress"])
+                except Exception:  # a broken callback must not kill the job
+                    pass
             if status["state"] in ("completed", "failed", "cancelled"):
                 return status
             if time.time() >= deadline:

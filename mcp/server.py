@@ -20,11 +20,12 @@ keeps running inside ComfyUI, and ``wait_for_job`` can be called again later.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from typing import Annotated
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 from pydantic import Field
 
 from hy3d_client import (
@@ -111,20 +112,48 @@ def _params(
     )
 
 
-def _run(
+async def _wait_async(
+    client: Hy3DClient,
+    job_id: str,
+    timeout: int,
+    destination: str | None,
+    ctx: Context,
+) -> dict:
+    """Block on the job while forwarding live progress to the MCP client."""
+    task = asyncio.create_task(
+        asyncio.to_thread(client.wait, job_id, timeout, 2.0, destination)
+    )
+    last_percent: float | None = None
+    while not task.done():
+        await asyncio.sleep(1.0)
+        progress = client.progress(job_id)
+        if not progress or progress.get("percent") is None:
+            continue
+        if progress["percent"] == last_percent:
+            continue
+        last_percent = progress["percent"]
+        detail = progress.get("stage") or "working"
+        if progress.get("steps"):
+            detail += f" {progress.get('step')}/{progress['steps']}"
+        await ctx.report_progress(progress["percent"], 100, detail)
+    return await task
+
+
+async def _run(
     params: GenerationParams,
     *,
     prompt: str | None = None,
     image: str | None = None,
     destination: str | None = None,
     timeout: int = 1200,
+    ctx: Context,
 ) -> dict:
     with Hy3DClient() as client:
         if image:
             job = client.start_image_to_3d(params, image, destination)
         else:
             job = client.start_text_to_3d(params, destination)
-        status = client.wait(job["job_id"], timeout=timeout, destination=destination)
+        status = await _wait_async(client, job["job_id"], timeout, destination, ctx)
         status.setdefault("params", job.get("params"))
         return status
 
@@ -190,7 +219,8 @@ def start_text_to_3d(
 
 
 @mcp.tool()
-def generate_3d(
+async def generate_3d(
+    ctx: Context,
     prompt: Annotated[str, Field(description="Object description, RU or EN")],
     negative: Annotated[str, Field(description="What to avoid; empty = built-in default")] = "",
     seed: Seed = -1,
@@ -211,7 +241,8 @@ def generate_3d(
     Use `destination` to drop the file into the calling project, e.g.
     ``/path/to/game/assets/models/chest.glb``. Pass a bigger ``timeout_seconds``
     for HQ settings; on timeout the returned job id can be polled with
-    ``wait_for_job``.
+    ``wait_for_job``. Live progress (stage, step/total, estimated percent) is
+    sent as MCP progress notifications while the call is running.
     """
     params = _params(
         prompt=prompt,
@@ -225,7 +256,9 @@ def generate_3d(
         attention_mode=attention_mode,
         output_format=output_format,
     )
-    return _run(params, prompt=prompt, destination=destination, timeout=timeout_seconds)
+    return await _run(
+        params, prompt=prompt, destination=destination, timeout=timeout_seconds, ctx=ctx
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -268,7 +301,8 @@ def start_image_to_3d(
 
 
 @mcp.tool()
-def generate_3d_from_image(
+async def generate_3d_from_image(
+    ctx: Context,
     image: Annotated[
         str, Field(description="Local image path or http(s) URL (png/jpg/webp/bmp)")
     ],
@@ -288,7 +322,8 @@ def generate_3d_from_image(
     """Image -> 3D mesh, blocking until the GLB is ready (typically 2-4 min).
 
     Faster than the text path because no concept image is generated. Use
-    `destination` to copy the asset into the calling project.
+    `destination` to copy the asset into the calling project. Live progress is
+    sent as MCP progress notifications while the call is running.
     """
     params = _params(
         seed=seed,
@@ -300,7 +335,9 @@ def generate_3d_from_image(
         attention_mode=attention_mode,
         output_format=output_format,
     )
-    return _run(params, image=image, destination=destination, timeout=timeout_seconds)
+    return await _run(
+        params, image=image, destination=destination, timeout=timeout_seconds, ctx=ctx
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -314,22 +351,33 @@ def job_status(
         str | None, Field(description="If set, copy a finished result here too")
     ] = None,
 ) -> dict:
-    """State of one job: queued/running/completed/failed, elapsed, result path."""
+    """State of one job: queued/running/completed/failed, elapsed, result path.
+
+    While running, `progress` holds the current stage, `step/steps` of that node
+    and an estimated overall percent.
+    """
     with Hy3DClient() as client:
         return client.status(job_id, destination)
 
 
 @mcp.tool()
-def wait_for_job(
+async def wait_for_job(
+    ctx: Context,
     job_id: Annotated[str, Field(description="Job id returned by start_*")],
     timeout_seconds: Timeout = 900,
     destination: Annotated[
         str | None, Field(description="If set, copy the result here once finished")
     ] = None,
 ) -> dict:
-    """Poll a job until it finishes or the timeout expires (safe to call again)."""
+    """Poll a job until it finishes or the timeout expires (safe to call again).
+
+    Emits MCP progress notifications (stage, step/total, estimated percent) and
+    returns the same payload as job_status. Progress is only available while the
+    process that submitted the job is running, because ComfyUI routes execution
+    events to the submitting client.
+    """
     with Hy3DClient() as client:
-        return client.wait(job_id, timeout=timeout_seconds, destination=destination)
+        return await _wait_async(client, job_id, timeout_seconds, destination, ctx)
 
 
 @mcp.tool()
