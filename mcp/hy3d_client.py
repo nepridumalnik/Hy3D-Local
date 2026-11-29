@@ -348,6 +348,51 @@ class Hy3DClient:
     def system_stats(self) -> dict[str, Any]:
         return self._get("/system_stats")
 
+    @staticmethod
+    def _memory_block(stats: dict[str, Any]) -> dict[str, Any]:
+        system = stats.get("system", {})
+        device = (stats.get("devices") or [{}])[0]
+
+        def gb(value: Any) -> float | None:
+            return round(value / 1e9, 2) if isinstance(value, (int, float)) else None
+
+        return {
+            "ram_total_gb": gb(system.get("ram_total")),
+            "ram_free_gb": gb(system.get("ram_free")),
+            "vram_total_gb": gb(device.get("vram_total")),
+            "vram_free_gb": gb(device.get("vram_free")),
+        }
+
+    def memory(self) -> dict[str, Any]:
+        return self._memory_block(self.system_stats())
+
+    def free_memory(
+        self, unload_models: bool = True, release_ram: bool = True
+    ) -> dict[str, Any]:
+        """Ask ComfyUI to drop cached models and release memory (no restart)."""
+        before = self.memory()
+        response = self._post(
+            "/free",
+            json={"unload_models": bool(unload_models), "free_memory": bool(release_ram)},
+        )
+        if response.status_code != 200:
+            raise ComfyError(
+                f"ComfyUI refused /free (HTTP {response.status_code}): {response.text[:300]}"
+            )
+        time.sleep(1.0)
+        after = self.memory()
+        freed = None
+        if before.get("ram_free_gb") is not None and after.get("ram_free_gb") is not None:
+            freed = round(after["ram_free_gb"] - before["ram_free_gb"], 2)
+        return {
+            "unload_models": bool(unload_models),
+            "release_ram": bool(release_ram),
+            "freed_ram_gb": freed,
+            "before": before,
+            "after": after,
+            "note": "models are reloaded on the next generation (cold start)",
+        }
+
     def object_info(self) -> dict[str, Any]:
         if self._object_info is None:
             self._object_info = self._get("/object_info")
@@ -792,6 +837,7 @@ class Hy3DClient:
                 "running": len(queue.get("queue_running", [])),
                 "pending": len(queue.get("queue_pending", [])),
             },
+            "memory": self._memory_block(stats),
             "nodes_ok": not missing,
             "missing_nodes": missing,
             "mesh_models": _combo_values(info, "Hy3DModelLoader", "model"),

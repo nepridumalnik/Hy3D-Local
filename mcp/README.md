@@ -78,6 +78,7 @@ cd hy3d-local/mcp
 | `cancel_job(job_id)` | прервать выполняющуюся или убрать из очереди |
 | `copy_result(job_id, destination)` | скопировать готовый меш в другую папку |
 | `list_outputs(limit)` | последние меши в `ComfyUI/output/3D` |
+| `free_memory(unload_models, release_ram)` | выгрузить модели и освободить RAM без перезапуска ComfyUI |
 
 Ключевые параметры генерации:
 
@@ -91,6 +92,7 @@ cd hy3d-local/mcp
 | `output_format` | `glb` | `glb`, `obj`, `stl`, `ply`, `3mf` |
 | `destination` | — | папка или путь к файлу внутри проекта — сюда копируется результат |
 | `timeout_seconds` | `1200` | сколько ждать в блокирующем вызове |
+| `free_after` | `false` | выгрузить модели сразу после успешного прогона (освобождает RAM, следующий запуск холодный) |
 
 `destination` — главное для чужих проектов: без него меш остаётся в
 `ComfyUI/output/3D`, с ним — появляется ровно там, где нужен:
@@ -134,6 +136,25 @@ cd hy3d-local/mcp
 ```
 
 Удобно для CI и для проверки, что проблема не в MCP-клиенте.
+
+## Память
+
+ComfyUI после генерации держит модели и torch-аллокации резидентными (на этой
+связке — 4–6 ГБ, пик до 16 ГБ). Если Mac уходит в swap, не обязательно
+перезапускать ComfyUI:
+
+```
+free_memory()                       # MCP: выгрузить модели + освободить RAM
+./.venv/bin/python cli.py free      # то же из терминала
+curl -X POST localhost:8188/free \
+  -H 'Content-Type: application/json' \
+  -d '{"unload_models": true, "free_memory": true}'
+```
+
+Возвращает `before`/`after` и `freed_ram_gb`. Следующая генерация будет холодной:
+модели заново читаются с диска. Для пакетной работы удобно ставить
+`free_after=True` в `generate_3d` / `generate_3d_from_image` — память
+освобождается сразу после копирования результата.
 
 ## Переменные окружения
 
