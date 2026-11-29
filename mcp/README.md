@@ -68,7 +68,7 @@ cd hy3d-local/mcp
 
 | Инструмент | Что делает |
 |---|---|
-| `server_status()` | ComfyUI жив? ноды на месте? какие модели/чекпойнты, очередь, output dir |
+| `server_status()` | ComfyUI жив? ноды на месте? модели/чекпойнты, очередь, память, output dir |
 | `generate_3d(prompt, destination, ...)` | текст → GLB, блокирующий вызов (~3–6 мин) |
 | `start_text_to_3d(prompt, ...)` | то же, но сразу возвращает `job_id` |
 | `generate_3d_from_image(image, destination, ...)` | своя картинка → GLB (~2–4 мин) |
@@ -133,6 +133,7 @@ cd hy3d-local/mcp
 ./.venv/bin/python cli.py jobs
 ./.venv/bin/python cli.py wait <job-id>
 ./.venv/bin/python cli.py outputs -n 10
+./.venv/bin/python cli.py free            # выгрузить модели, освободить RAM
 ```
 
 Удобно для CI и для проверки, что проблема не в MCP-клиенте.
@@ -166,10 +167,15 @@ curl -X POST localhost:8188/free \
 
 ## Как устроено
 
-- `hy3d_client.py` — HTTP-клиент ComfyUI, сборка графа, опрос задач, копирование файлов.
+- `hy3d_client.py` — HTTP-клиент ComfyUI, сборка графа, опрос задач, WebSocket-прогресс, копирование файлов.
 - `server.py` — MCP-инструменты (stdio, FastMCP).
 - `cli.py` — командная строка для отладки и CI.
 - `state/jobs.json` — время старта и параметры задач (необязательный кэш; истина — в ComfyUI).
+
+Прогресс читается не через HTTP (там его нет), а по WebSocket `/ws`: сервер
+подключается с тем же `client_id`, что и `/prompt`, и складывает
+`executing`/`progress` события в кэш. Поэтому `job_status` показывает этап и
+`step/steps`, а блокирующие инструменты шлют MCP progress-нотификации.
 
 Image-режим не трогает ноды и не требует перезапуска ComfyUI: картинка загружается
 в `input/hy3d`, а в графе ветка SDXL просто удаляется. Обязательный вход
@@ -182,6 +188,9 @@ Image-режим не трогает ноды и не требует перез�
   macOS не собирается. Красить — в Blender (`../scripts/texture_project.py`) или Meshy.
 - **Один вид.** Скрытые стороны додумываются моделью; тонкие/прозрачные детали теряются.
 - **Время.** ~2–4 мин image-режим, ~3–6 мин text-режим на Mac MPS 16 ГБ.
+- **Пост-обработка пока не в MCP.** Ремеш и валидация живут в
+  `scripts/remesh.py` / `scripts/validate_asset.py` и вызываются Blender'ом;
+  инструменты MCP для них появятся вместе с `make_asset`.
 - **Прогресс живёт, пока жив процесс-отправитель.** ComfyUI рассылает события
   `executing`/`progress` только тому sid, который отправил prompt, поэтому
   отслеживание идёт по WebSocket с тем же `client_id`. После перезапуска
@@ -197,3 +206,5 @@ Image-режим не трогает ноды и не требует перез�
 4. Задача `failed` — в `error` будет текст исключения из ComfyUI и имя ноды.
 5. MCP-клиент не видит сервер — проверьте абсолютные пути в конфиге и что
    `./.venv/bin/python` существует; клиенту нужен перезапуск после правки конфига.
+6. Mac уходит в swap после генераций — `free_memory()` или `cli.py free`
+   выгрузит модели без перезапуска ComfyUI.
