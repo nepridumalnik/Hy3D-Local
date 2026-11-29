@@ -163,6 +163,35 @@ octree 512, 100 000 граней. Загрузите его вместо обы�
   `Hy3DBakeFromMultiview` → `Hy3DApplyTexture`. Требуется собрать `custom_rasterizer`
   (инструкция в readme wrapper'а; для Windows есть готовые wheel'ы).
 
+### Ремеш под риггинг и текстуры
+
+Hunyuan отдаёт triangle soup: 40 000 треугольников, watertight, без UV. Для
+авто-весов и внятной развёртки нужна квадровая топология. Всё делается локально,
+без аддонов, одним скриптом (Blender 3.6+ / проверено на 5.2):
+
+```bash
+blender -b -P scripts/remesh.py -- chest_local.glb chest_6k.glb --faces 6000
+blender -b -P scripts/remesh.py -- hero.glb hero_12k.glb --faces 12000 --unwrap
+blender -b -P scripts/remesh.py -- chest_local.glb chest_voxel.glb --method voxel
+```
+
+По умолчанию: чистка (merge by distance + delete loose + recalc normals) →
+QuadriFlow → заливка дырок → smooth → GLB. Если QuadriFlow отказывается от меша
+(частая ошибка «needs to be manifold…» на AI-моделях), скрипт сам делает voxel
+pre-pass и повторяет; в крайнем случае остаётся voxel-результат.
+
+| Метод | 40k → 6k, M-series | Плюсы | Минусы |
+|---|---|---|---|
+| QuadriFlow | ~2–3 с | равномерные квады, форма сохраняется | теряет мелкие детали (заклёпки, тонкие ремни) |
+| Voxel remesh | ~0,2 с | моментально, всегда manifold, квады | скругляет углы, «пластилиновый» вид |
+| Decimate | <1 с | сохраняет силуэт лучше всего | остаются треугольники, топология не для риггинга |
+
+Практика: ремеш **до** UV и текстур (он уничтожает UV и vertex colors). Для
+риггинга персонажей берите 10–15k, для пропсов 6–8k; если тонкие ремни/трубки
+важны для рендера — оставляйте исходный меш, а ремеш используйте только для
+скиннинга. `--unwrap` даёт быстрый Smart UV Project; для продакшена швы и
+texel density всё равно раскладываются вручную.
+
 ## Ограничения — честно
 
 - **Текстур нет.** Hunyuan3D-Paint требует CUDA-растеризатор и на Mac не собирается.
@@ -185,7 +214,7 @@ workflows/Hy3D_Unified.json граф ComfyUI (UI-формат)
 workflows/Hy3D_Unified_api.json  тот же граф в API-формате
 workflows/Hy3D_Unified_hq.json   вариант для мощных машин (full-модель, 50 шагов, 512)
 mcp/                        MCP-сервер + CLI: генерация из других проектов
-scripts/                    утилиты: конвертер графа, превью/проекция в Blender
+scripts/                    утилиты: конвертер графа, превью, проекция текстур, ремеш
 ```
 
 ## Воспроизводимость
