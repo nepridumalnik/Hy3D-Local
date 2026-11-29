@@ -95,6 +95,11 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("status", help="ComfyUI + nodes + models")
 
+    free = sub.add_parser("free", help="unload ComfyUI models and release RAM")
+    free.add_argument(
+        "--keep-models", action="store_true", help="release RAM but keep models loaded"
+    )
+
     def add_gen_args(p: argparse.ArgumentParser, timeout_default: int) -> None:
         p.add_argument("-o", "--destination", help="output file or directory to copy into")
         p.add_argument("--seed", type=int, default=-1, help="-1 = random")
@@ -144,6 +149,10 @@ def main(argv: list[str] | None = None) -> int:
         with Hy3DClient(args.url) as client:
             if args.command == "status":
                 _print(client.server_status())
+                return 0
+
+            if args.command == "free":
+                _print(client.free_memory(unload_models=not args.keep_models))
                 return 0
 
             if args.command == "generate":

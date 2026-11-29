@@ -86,7 +86,8 @@ cd hy3d-local/mcp
 
 Инструменты: `generate_3d` (текст → GLB, по-русски можно), `generate_3d_from_image`,
 `start_*` + `job_status`/`wait_for_job` для длинных задач, `cancel_job`,
-`copy_result`, `list_outputs`, `server_status`. Полное описание и примеры —
+`copy_result`, `list_outputs`, `server_status`, `free_memory` (выгрузить модели
+и освободить RAM без перезапуска ComfyUI). Полное описание и примеры —
 [`mcp/README.md`](mcp/README.md).
 
 ```bash

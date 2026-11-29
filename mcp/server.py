@@ -147,6 +147,7 @@ async def _run(
     destination: str | None = None,
     timeout: int = 1200,
     ctx: Context,
+    free_after: bool = False,
 ) -> dict:
     with Hy3DClient() as client:
         if image:
@@ -155,6 +156,11 @@ async def _run(
             job = client.start_text_to_3d(params, destination)
         status = await _wait_async(client, job["job_id"], timeout, destination, ctx)
         status.setdefault("params", job.get("params"))
+        if free_after and status.get("state") == "completed":
+            try:
+                status["memory"] = client.free_memory()
+            except ComfyError as exc:
+                status["memory_error"] = str(exc)
         return status
 
 
@@ -179,6 +185,28 @@ def server_status() -> dict:
             "error": str(exc),
             "hint": "start ComfyUI (main.py) or set HY3D_COMFYUI_URL",
         }
+
+
+@mcp.tool()
+def free_memory(
+    unload_models: Annotated[
+        bool, Field(description="Drop cached checkpoints and diffusion models")
+    ] = True,
+    release_ram: Annotated[
+        bool, Field(description="Return freed allocations to the OS (torch cache)")
+    ] = True,
+) -> dict:
+    """Free ComfyUI memory without restarting it.
+
+    Unloads cached models (~4-6 GB on this pipeline) and releases RAM. The next
+    generation becomes a cold start: models are read from disk again. Useful
+    after a batch of assets or when the Mac is under memory pressure.
+    """
+    try:
+        with Hy3DClient() as client:
+            return {"ok": True, **client.free_memory(unload_models, release_ram)}
+    except ComfyError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 # --------------------------------------------------------------------------- #
@@ -235,6 +263,15 @@ async def generate_3d(
     output_format: OutputFormat = "glb",
     destination: Destination = None,
     timeout_seconds: Timeout = 1200,
+    free_after: Annotated[
+        bool,
+        Field(
+            description=(
+                "Unload models from ComfyUI memory right after a successful run "
+                "(frees RAM, next generation is cold)"
+            )
+        ),
+    ] = False,
 ) -> dict:
     """Text -> 3D mesh, blocking until the GLB is ready (typically 3-6 min).
 
@@ -257,7 +294,12 @@ async def generate_3d(
         output_format=output_format,
     )
     return await _run(
-        params, prompt=prompt, destination=destination, timeout=timeout_seconds, ctx=ctx
+        params,
+        prompt=prompt,
+        destination=destination,
+        timeout=timeout_seconds,
+        ctx=ctx,
+        free_after=free_after,
     )
 
 
@@ -318,6 +360,15 @@ async def generate_3d_from_image(
     output_format: OutputFormat = "glb",
     destination: Destination = None,
     timeout_seconds: Timeout = 900,
+    free_after: Annotated[
+        bool,
+        Field(
+            description=(
+                "Unload models from ComfyUI memory right after a successful run "
+                "(frees RAM, next generation is cold)"
+            )
+        ),
+    ] = False,
 ) -> dict:
     """Image -> 3D mesh, blocking until the GLB is ready (typically 2-4 min).
 
@@ -336,7 +387,12 @@ async def generate_3d_from_image(
         output_format=output_format,
     )
     return await _run(
-        params, image=image, destination=destination, timeout=timeout_seconds, ctx=ctx
+        params,
+        image=image,
+        destination=destination,
+        timeout=timeout_seconds,
+        ctx=ctx,
+        free_after=free_after,
     )
 
 
