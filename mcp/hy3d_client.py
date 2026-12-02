@@ -31,6 +31,8 @@ from typing import Any, Callable
 
 import httpx
 
+__version__ = "0.2.0"
+
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
 API_WORKFLOW = REPO_ROOT / "workflows" / "Hy3D_Unified_api.json"
@@ -829,6 +831,7 @@ class Hy3DClient:
             for d in stats.get("devices", [])
         ]
         return {
+            "hy3d_local_version": __version__,
             "comfyui_url": self.base_url,
             "comfyui_version": sysinfo.get("comfyui_version"),
             "python": sysinfo.get("python_version", "").split()[0],
