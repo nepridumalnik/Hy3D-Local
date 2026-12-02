@@ -1,8 +1,9 @@
-"""Make the MCP package importable from tests without installing it."""
+"""Make the MCP package and scripts importable from tests without installing."""
 
 import sys
 from pathlib import Path
 
-MCP_DIR = Path(__file__).resolve().parent.parent / "mcp"
-if str(MCP_DIR) not in sys.path:
-    sys.path.insert(0, str(MCP_DIR))
+ROOT = Path(__file__).resolve().parent.parent
+for pkg in (ROOT / "mcp", ROOT / "scripts"):
+    if str(pkg) not in sys.path:
+        sys.path.insert(0, str(pkg))

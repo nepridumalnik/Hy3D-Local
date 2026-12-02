@@ -223,6 +223,11 @@ blender -b -P scripts/validate_asset.py -- model.glb \
 (невесомые вершины, >4 влияний, ненормализованные суммы). Всё остальное —
 в `stats` отчёта.
 
+Каждая упавшая проверка помечена `fix` (что сделать) и `fix_mode`: `auto` —
+чинится скриптом (шаг `normalize`/`remesh`/`unwrap`), `manual` — нужен
+человек, `fatal` — не чинится. Из auto-шагов собирается `fix_plan` —
+машиночитаемый план починки для `postprocess.py`.
+
 Нюанс: glTF разбивает вершины по UV/normal seams, поэтому топология считается
 на сваренной копии — иначе любой текстурированный меш выглядит как 40 000
 островов. Квады после glTF-экспорта не восстановить: `--expect-quads` имеет
@@ -231,6 +236,49 @@ blender -b -P scripts/validate_asset.py -- model.glb \
 Код возврата: `0` — ок, `1` — ошибки (или предупреждения с `--strict`),
 `2` — сбой валидатора. Машинный отчёт печатается строкой
 `VALIDATION_RESULT <json>` и/или в `--json <файл>`.
+
+### Детерминированные фиксеры
+
+Три скрипта чинят то, что валидатор помечает `fix_mode: auto`:
+
+```bash
+# масштаб в метры, оси, pivot в центр основания, apply transforms, чистка
+blender -b -P scripts/normalize_asset.py -- in.glb out.glb \
+  --target-height 0.8 --weld-dist 1e-4 --unwrap
+
+# LOD1–3 через Decimate (UV сохраняются), имена *_LOD1..3
+blender -b -P scripts/lod.py -- out.glb out_lods.glb --levels 3
+blender -b -P scripts/lod.py -- out.glb lods/ --split   # файл на уровень
+
+# коллизии: UCX_<Name>_00 (UE) или <Name>_Col (Unity)
+blender -b -P scripts/collision.py -- out.glb collision.glb --naming ue
+blender -b -P scripts/collision.py -- out.glb with_col.glb --embed --max-faces 64
+```
+
+`normalize_asset.py` попутно убирает loose/zero-area граней, пересчитывает
+нормали наружу, объединяет части (кроме скинутых), удаляет мусорные объекты;
+`--triangulate` — если движок хочет только треугольники. `lod.py` отказывается
+работать со скинутым мешем (decimate не сохраняет vertex groups — LODы делают
+до риггинга). `collision.py` строит convex hull (замкнутый, manifold,
+триангулированный, в бюджете `--max-faces`) или упрощённый меш (`--type
+simplified`).
+
+### Конвейер: validate → plan → fix → revalidate
+
+`postprocess.py` — оркестратор без Blender-API (обычный python, запускает
+Blender подпроцессами). Читает `fix_plan` валидатора, выполняет auto-шаги
+(порядок: normalize → remesh, unwrap входит в normalize) и переоценивает,
+максимум `--iterations` (2) круга:
+
+```bash
+python3 scripts/postprocess.py chest_local.glb chest_ready.glb \
+  --target-height 0.8 --json postprocess_report.json
+```
+
+Отчёт `POSTPROCESS_RESULT`/`--json`: что исправлено (`fixed`), какие шаги и за
+сколько секунд выполнены, что осталось человеку (`remaining` с `fix_mode`).
+Сундук/рюкзак/шлем проходят цикл за 1 итерацию ~3 с; с жёстким бюджетом
+`--max-tris 8000` добавляется remesh-шаг (2 итерации, ~7 с).
 
 ## Ограничения — честно
 
@@ -241,6 +289,8 @@ blender -b -P scripts/validate_asset.py -- model.glb \
   (стекло фонаря стало сплошным, перчатки на шлангах слились с трубками).
 - **Топология** проще, чем Smart Topology в Meshy; для риггинга нужен ремеш
   (`scripts/remesh.py`), иначе авто-веса дают грязь.
+- **LOD/коллизии — прокси, не рукотворные**: decimate и convex hull годятся для
+  игры, но не для «правильных» UCX-халлов сложной формы — там ручная работа.
 - Это **mini**-модель (~0.6B) для скорости. Полная Hunyuan3D-2 качественнее, но
   требует заметно больше VRAM.
 
@@ -255,7 +305,8 @@ workflows/Hy3D_Unified.json граф ComfyUI (UI-формат)
 workflows/Hy3D_Unified_api.json  тот же граф в API-формате
 workflows/Hy3D_Unified_hq.json   вариант для мощных машин (full-модель, 50 шагов, 512)
 mcp/                        MCP-сервер + CLI: генерация, прогресс, память
-scripts/                    утилиты: граф, превью, текстуры, ремеш, валидатор
+scripts/                    утилиты: граф, превью, текстуры, ремеш, валидатор,
+                            normalize/lod/collision + postprocess (конвейер)
 ```
 
 ## Воспроизводимость
