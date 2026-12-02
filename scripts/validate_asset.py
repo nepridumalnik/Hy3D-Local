@@ -69,6 +69,43 @@ class Report:
         return sum(1 for c in self.checks if c["status"] == status)
 
 
+# Which fixer can repair each check: step id, action text, and whether it is
+# automatic, needs a human, or is unfixable. postprocess.py drives its plan
+# from the step ids; STEP_ORDER is the only safe execution order (normalize
+# first, remesh destroys UVs so unwrap must come last).
+STEP_ORDER = ("normalize", "remesh", "unwrap")
+CHECK_FIX = {
+    "mesh.present": ("fatal", None, "asset has no geometry"),
+    "geometry.finite": ("fatal", None, "coordinates are corrupted"),
+    "geometry.degenerate": ("auto", "normalize", "remove zero-area faces (normalize --cleanup)"),
+    "geometry.manifold": ("auto", "normalize", "weld doubles and delete loose geometry"),
+    "geometry.loose": ("auto", "normalize", "delete loose vertices/edges"),
+    "geometry.normals": ("auto", "normalize", "recalculate normals outward"),
+    "size.units": ("auto", "normalize", "rescale to metres via --target-height"),
+    "size.target": ("auto", "normalize", "rescale via --target-height"),
+    "transform.scale": ("auto", "normalize", "apply object transforms"),
+    "transform.origin": ("auto", "normalize", "move origin to base centre"),
+    "scene.extras": ("auto", "normalize", "remove non-mesh helper objects"),
+    "geometry.closed": ("auto", "remesh", "voxel remesh closes the surface"),
+    "budget.tris": ("auto", "remesh", "remesh/decimate below the triangle budget"),
+    "topology.quads": ("auto", "remesh", "run scripts/remesh.py for quad topology"),
+    "uv.present": ("auto", "unwrap", "smart UV project (remesh --unwrap)"),
+    "uv.bounds": ("auto", "unwrap", "pack UVs into 0..1"),
+    "uv.degenerate": ("auto", "unwrap", "re-unwrap degenerate UV islands"),
+    "geometry.islands": ("manual", None, "merge or delete parts by hand"),
+    "materials.present": ("manual", None, "assign a material"),
+    "materials.count": ("manual", None, "merge materials"),
+    "textures.missing": ("manual", None, "restore texture files"),
+    "textures.size": ("manual", None, "downscale textures (bake step, stage 2)"),
+    "rig.armature": ("manual", None, "armature issue; stage 3 rig presets"),
+    "rig.modifier": ("manual", None, "add the armature modifier"),
+    "rig.skin": ("manual", None, "skin the mesh (stage 3)"),
+    "rig.weights": ("manual", None, "weight painting needed (stage 3)"),
+    "rig.influences": ("manual", None, "limit to 4 bone influences (stage 3)"),
+    "rig.normalized": ("manual", None, "normalize skin weights (stage 3)"),
+}
+
+
 def load(path: str):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     suffix = Path(path).suffix.lower()
@@ -453,16 +490,47 @@ def validate(args: argparse.Namespace) -> dict:
     }, started)
 
 
+def lookup_fix(check_id: str) -> tuple[str, str | None, str]:
+    if check_id in CHECK_FIX:
+        return CHECK_FIX[check_id]
+    prefix = check_id.split(".", 1)[0]
+    for key, value in CHECK_FIX.items():
+        if key.startswith(prefix + "."):
+            return value
+    return ("manual", None, "no automatic fix known")
+
+
 def _finish(args: argparse.Namespace, report: Report, stats: dict, started: float) -> dict:
     errors = report.count("error")
     warnings = report.count("warn")
     ok = errors == 0 and not (args.strict and warnings > 0)
+
+    # annotate every failing check with its fix; build the ordered auto plan
+    steps: dict[str, list[str]] = {}
+    for check in report.checks:
+        if check["status"] == "ok":
+            check["fix"] = None
+            check["fix_mode"] = None
+            continue
+        mode, step, action = lookup_fix(check["id"])
+        check["fix_mode"] = mode
+        check["fix"] = action
+        if mode == "auto" and step:
+            steps.setdefault(step, []).append(check["id"])
+    fix_plan = [{"step": s, "checks": steps[s]} for s in STEP_ORDER if s in steps]
+
     result = {
         "file": str(Path(args.input).resolve()),
         "ok": ok,
         "errors": errors,
         "warnings": warnings,
         "seconds": round(time.time() - started, 2),
+        "fix_plan": fix_plan,
+        "summary": {
+            "auto_fixable": sum(1 for c in report.checks if c.get("fix_mode") == "auto"),
+            "manual": sum(1 for c in report.checks if c.get("fix_mode") == "manual"),
+            "fatal": sum(1 for c in report.checks if c.get("fix_mode") == "fatal"),
+        },
         "stats": stats,
         "checks": report.checks,
     }

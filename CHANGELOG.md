@@ -34,3 +34,13 @@
 - `cli.py --version`; `hy3d_local_version` в `server_status`; `CHANGELOG.md`;
   зафиксированные версии зависимостей в `mcp/requirements.lock`.
 - Документация: дубли MCP-процессов после reload клиента, раздел «Разработка и тесты».
+- `scripts/normalize_asset.py`: масштаб в метры, yaw, pivot в центр основания,
+  apply transforms, сварка/чистка, опциональные триангуляция и развёртка.
+- `scripts/lod.py`: LOD1–3 через Decimate с сохранением UV; имена `*_LOD1`,
+  режимы `--split` (файл на уровень) и отказ на скинутом мешe.
+- `scripts/collision.py`: convex hull (`UCX_<Name>_00` / `<Name>_Col`) или
+  simplified-прокси, бюджет граней, `--embed` в файл ассета.
+- Валидатор: поля `fix`/`fix_mode` (auto/manual/fatal) у каждой упавшей
+  проверки и машиночитаемый `fix_plan` ordered-шагов.
+- `scripts/postprocess.py`: цикл validate → plan → fix → revalidate (≤2
+  итерации); отчёт fixed/steps/remaining. 10 юнит-тестов планировщика.
