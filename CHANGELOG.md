@@ -1,0 +1,36 @@
+# Changelog
+
+Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
+версионирование — [Semantic Versioning](https://semver.org/lang/ru/).
+
+## [0.2.0] — 2026-11-26
+
+### Добавлено
+- Ремеш в квады (`scripts/remesh.py`): QuadriFlow + voxel-резерв, `--unwrap`.
+- Валидатор игровых ассетов (`scripts/validate_asset.py`): топология, UV,
+  материалы, scale/origin, скиннинг; JSON-отчёт, коды возврата.
+- Освобождение памяти ComfyUI: `free_memory` в MCP и `cli.py free`.
+- Live-прогресс генерации по WebSocket (этап, шаг/всего, оценка процента).
+- MCP-сервер: 11 инструментов, двухфазные длинные задачи, копирование в проект.
+- Замеры времени и воспроизводимость (фиксация коммита, sha256, патч).
+
+## [0.1.0] — 2026-11-24
+
+### Добавлено
+- Локальный пайплайн текст/картинка → GLB: ComfyUI-граф `Hy3D_Unified`
+  (SDXL-концепт, rembg, Hunyuan3D-2 mini, экспорт 40k граней).
+- RU-промпты через встроенный переводчик (Opus-MT) в нодах `Hy3DPromptTranslate`.
+- CLI и MCP-сервер для генерации из других проектов.
+- Патч wrapper'а для mini-модели (512 латентов), `install.sh --check`.
+
+### Исправлено
+- `install.sh --check` больше не трогает git-состояние и не скачивает модели.
+
+## [Unreleased]
+
+### Добавлено
+- Юнит-тесты ядра (37) и MCP-хендшейк-тест; GitHub Actions CI.
+- `scripts/smoke_test.py` — end-to-end смоук против живого ComfyUI.
+- `cli.py --version`; `hy3d_local_version` в `server_status`; `CHANGELOG.md`;
+  зафиксированные версии зависимостей в `mcp/requirements.lock`.
+- Документация: дубли MCP-процессов после reload клиента, раздел «Разработка и тесты».

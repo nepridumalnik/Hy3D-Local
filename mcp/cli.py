@@ -19,7 +19,13 @@ import json
 import sys
 from typing import Any, Callable
 
-from hy3d_client import ComfyError, GenerationParams, Hy3DClient, MESH_FORMATS
+from hy3d_client import (
+    ComfyError,
+    GenerationParams,
+    Hy3DClient,
+    MESH_FORMATS,
+    __version__ as HY3D_VERSION,
+)
 
 
 def _print(data: Any) -> None:
@@ -86,6 +92,11 @@ def _params(args: argparse.Namespace, prompt: str = "") -> GenerationParams:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Hy3D local pipeline CLI")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"hy3d-local {HY3D_VERSION}",
+    )
     parser.add_argument(
         "--url",
         default=None,
