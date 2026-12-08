@@ -29,6 +29,14 @@
 ## [Unreleased]
 
 ### Добавлено
+- **Поддержка Windows**: единый кроссплатформенный инсталлер `install.py`
+  (stdlib, `python install.py` на macOS/Linux/Windows, `--comfyui`, `--check`,
+  докачка моделей через Range-запросы) вместо `install.sh`; `mcp/setup.py`
+  вместо `mcp/setup.sh`. Поиск python ComfyUI понимает `venv\Scripts`,
+  `.venv\Scripts` и portable `python_embeded`.
+- Автопоиск Blender на Windows (`Program Files\Blender Foundation\...`) в
+  `postprocess.py`.
+- CI-матрица Ubuntu + Windows.
 - Юнит-тесты ядра (37) и MCP-хендшейк-тест; GitHub Actions CI.
 - `scripts/smoke_test.py` — end-to-end смоук против живого ComfyUI.
 - `cli.py --version`; `hy3d_local_version` в `server_status`; `CHANGELOG.md`;
