@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -124,19 +125,33 @@ def human(nbytes: float) -> str:
 
 
 def download(url: str, target: Path, label: str, total_hint: int = 0) -> None:
-    """Download with resume (.part file) and a progress line."""
+    """Download with resume (.part file), 416 self-heal and a progress line."""
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
-    headers = {}
     start = part.stat().st_size if part.exists() else 0
-    if start:
-        headers["Range"] = f"bytes={start}-"
-    req = urllib.request.Request(url, headers=headers)
+    try:
+        req = urllib.request.Request(url, headers={"Range": f"bytes={start}-"} if start else {})
+        resp = urllib.request.urlopen(req)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 416 and start:  # stale .part larger than the file: start over
+            part.unlink(missing_ok=True)
+            start = 0
+            try:
+                resp = urllib.request.urlopen(urllib.request.Request(url))
+            except Exception as exc2:
+                print()
+                raise SystemExit(f"ERROR: download failed ({label}): {exc2}") from exc2
+        else:
+            print()
+            raise SystemExit(f"ERROR: download failed ({label}): HTTP {exc.code}") from exc
+    except Exception as exc:
+        print()
+        raise SystemExit(f"ERROR: download failed ({label}): {exc}") from exc
     total = start + total_hint
     done = start
     last_print = 0.0
     try:
-        with urllib.request.urlopen(req) as resp:
+        with resp:
             if resp.status != 206:  # server ignored Range — restart from zero
                 start, done = 0, 0
                 if total_hint:
@@ -161,7 +176,7 @@ def download(url: str, target: Path, label: str, total_hint: int = 0) -> None:
         print()
         raise SystemExit(f"ERROR: download failed ({label}): {exc}") from exc
     print()
-    part.rename(target)
+    os.replace(part, target)
     ok(f"{label} downloaded")
 
 
@@ -236,32 +251,34 @@ def step_prep(custom_nodes: Path, check: bool) -> None:
     ok(f"copied to {prep_dir}")
 
 
-def step_models(comfy: Path, check: bool) -> None:
+def step_models(comfy: Path, check: bool) -> bool:
+    """Install or verify models; True means something is missing/corrupt."""
     say("Models")
     if not MODELS_JSON.is_file():
         warn("models.json missing; skipping")
-        return
+        return False
     spec = json.loads(MODELS_JSON.read_text(encoding="utf-8"))
+    incomplete = False
     for name, entry in spec.items():
         target = comfy / entry["target"]
         label = f"{name} ({human(entry['size_bytes'])})"
         if target.is_file() and target.stat().st_size > 0:
-            ok(f"{label} present")
-            continue
-        if check:
+            if sha256_of(target) == entry["sha256"]:
+                ok(f"{label} present")
+                continue
+            warn(f"{label}: checksum mismatch")
+            if check:
+                incomplete = True
+                continue
+            warn("re-downloading")
+            target.unlink()
+        elif check:
             warn(f"{label} missing: {target}")
+            incomplete = True
             continue
         print(f"   downloading {label}, this can take a while...")
         download(entry["url"], target, label, entry.get("size_bytes", 0))
-
-    say("Model checksums")
-    for name, entry in spec.items():
-        target = comfy / entry["target"]
-        if not target.is_file():
-            print(f"   missing: {name}")
-            continue
-        digest = "OK" if sha256_of(target) == entry["sha256"] else "MISMATCH"
-        print(f"   {name}: {digest}")
+    return incomplete
 
 
 def step_workflow(comfy: Path, check: bool) -> None:
@@ -311,8 +328,10 @@ def main() -> None:
     if not check:
         step_deps(py, wrapper_dir)
     step_prep(custom_nodes, check)
-    step_models(comfy, check)
+    incomplete = step_models(comfy, check)
     step_workflow(comfy, check)
+    if incomplete:
+        die("models are missing or corrupt; run python install.py without --check")
 
     say("Done")
     print(

@@ -14,7 +14,6 @@ import argparse
 import os
 import subprocess
 import sys
-import venv
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -66,21 +65,28 @@ def main() -> None:
     if not py.exists():
         if check:
             die("venv missing (run python setup.py)")
-        venv.create(VENV, with_pip=True)
-        ok("created")
+        try:
+            subprocess.run([base_python, "-m", "venv", str(VENV)], check=True)
+        except OSError as exc:
+            die(f"cannot run base python {base_python}: {exc}")
+        except subprocess.CalledProcessError as exc:
+            die(f"venv creation failed: {exc}")
+        ok(f"created with {base_python}")
     else:
         ok("present")
 
+    say("Dependencies")
     if not check:
-        say("Dependencies")
         subprocess.run([str(py), "-m", "pip", "install", "-q", "--upgrade", "pip"], check=True)
         subprocess.run([str(py), "-m", "pip", "install", "-q", "-r", str(HERE / "requirements.txt")],
                        check=True)
-        mcp_version = subprocess.run(
-            [str(py), "-c", "import importlib.metadata as m; print(m.version('mcp'))"],
-            capture_output=True, text=True,
-        ).stdout.strip()
-        ok(f"mcp installed ({mcp_version})")
+    mcp_version = subprocess.run(
+        [str(py), "-c", "import importlib.metadata as m; print(m.version('mcp'))"],
+        capture_output=True, text=True,
+    )
+    if check and mcp_version.returncode != 0:
+        die("mcp SDK missing in venv (run python setup.py)")
+    ok(f"mcp installed ({mcp_version.stdout.strip()})")
 
     say("ComfyUI health")
     health = subprocess.run([str(py), str(HERE / "cli.py"), "status"])
